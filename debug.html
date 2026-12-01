@@ -7,60 +7,72 @@
 <style>
   body{font:14px/1.7 -apple-system,BlinkMacSystemFont,"PingFang TC",sans-serif;margin:0;padding:24px;max-width:760px;color:#222}
   h3{margin:0 0 12px}
-  #log div{padding:6px 10px;border-radius:6px;margin:4px 0;background:#f3f3f1;white-space:pre-wrap;word-break:break-all}
+  #log div{padding:5px 10px;border-radius:6px;margin:3px 0;background:#f3f3f1;white-space:pre-wrap;word-break:break-all}
   #log .ok{background:#e6f4ea}
   #log .bad{background:#fce8e6}
 </style>
 </head>
 <body>
-<h3>_plane · Firebase 檢查</h3>
-<p>這頁會依序測試：登入 → 讀取 → 用一架極小的測試飛機寫入。測試飛機會放在南太平洋（-60, -140），不會出現在大家的地圖附近。</p>
+<h3>_plane · Firebase 檢查（第二版）</h3>
+<p>先把 <code>firebase/firestore.debug.rules</code> 貼到 Firestore → Rules → Publish，等一分鐘再開這頁。<br>這頁會把規則裡的每一項檢查分開測，最後再測一次完整寫入。</p>
 <div id="log"></div>
 <script type="module">
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
 const box = document.getElementById('log');
 const log = (cls, ...a) => { const d = document.createElement('div'); d.className = cls; d.textContent = a.join(' '); box.appendChild(d); };
 const errText = e => `${e?.code || ''} ${e?.message || e}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let cfg;
-try { ({ firebaseConfig: cfg } = await import('./firebase-config.js')); log('ok', '0  讀到 firebase-config.js，projectId =', cfg.projectId); }
-catch (e) { log('bad', '0  firebase-config.js 讀不到：', errText(e)); throw e; }
-
+const { firebaseConfig: cfg } = await import('./firebase-config.js');
 const [{ initializeApp }, { getAuth, signInAnonymously }, fs] = await Promise.all([
   import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js')]);
-const app = initializeApp(cfg), auth = getAuth(app), db = fs.getFirestore(app);
+const db = fs.getFirestore(initializeApp(cfg));
+const uid = (await signInAnonymously(getAuth())).user.uid;
+log('ok', 'projectId =', cfg.projectId, '· uid =', uid);
 
-let uid;
-try { uid = (await signInAnonymously(auth)).user.uid; log('ok', '1  匿名登入成功，uid =', uid); }
-catch (e) { log('bad', '1  匿名登入失敗：', errText(e)); throw e; }
-
-try { const s = await fs.getDocs(fs.query(fs.collection(db, 'planes'), fs.limit(3))); log('ok', '2  讀取 planes 成功，目前有', s.size, '筆（最多顯示 3）'); }
-catch (e) { log('bad', '2  讀取 planes 失敗：', errText(e)); }
-
-const lat = -60.05, lng = -140.05;
-const ref = fs.doc(fs.collection(db, 'planes'));
-const b = fs.writeBatch(db);
-b.set(fs.doc(db, 'users', uid), { last: fs.serverTimestamp() });
-b.set(ref, {
-  lat, lng, heading: 90, roll: 0, km: 10, landscape: false,
+// a realistic plane record (same shape the real page writes)
+const plane = (lat = 25.0912345, lng = 121.6123456) => ({
+  lat, lng, heading: 132.5, roll: 0.08, km: 14.3, landscape: false,
   c01: `${Math.floor(lat * 10)}_${Math.floor(lng * 10)}`, c1: `${Math.floor(lat)}_${Math.floor(lng)}`,
   thumb: 'data:image/jpeg;base64,AAAA', uid, createdAt: fs.serverTimestamp(),
 });
-b.set(fs.doc(db, 'photos', ref.id), { img: 'data:image/jpeg;base64,AAAA', uid, createdAt: fs.serverTimestamp() });
-try {
-  await b.commit();
-  log('ok', '3  測試寫入成功（planes/' + ref.id + '）→ 規則沒問題。之前失敗應該是照片資料太大，新版 index.html 已經會自動壓縮。');
-  log('', '   這架測試飛機可以到 Firestore 的 planes 和 photos 裡把 ' + ref.id + ' 刪掉（不刪也沒關係，它在南太平洋）。');
-} catch (e) {
-  log('bad', '3  測試寫入失敗：', errText(e));
-  try {
-    await fs.setDoc(fs.doc(db, 'users', uid), { last: fs.serverTimestamp() });
-    log('bad', '4  單獨寫入 users 成功 → 規則有生效，是 planes / photos 的檢查沒過。把這頁截圖給 Claude。');
-  } catch (e2) {
-    log('bad', '4  連單獨寫入 users 都失敗：', errText(e2));
-    log('bad', '   → 規則可能發布在別的專案或別的資料庫、還沒發布完成，或是開了 App Check。把這頁截圖給 Claude。');
-  }
+const diagDoc = test => fs.doc(fs.collection(db, '_diag', test, 'docs'));
+
+for (const [test, what] of [
+  ['keys', '欄位名稱（hasOnly / hasAll）'], ['nums', '數字欄位（is number、範圍）'], ['bool', 'landscape is bool'],
+  ['c01', 'c01 格子編號（math.floor + string）'], ['c1', 'c1 格子編號'], ['thumb', 'thumb 字串長度'],
+  ['uid', 'uid == 登入者'], ['time', 'createdAt == request.time'], ['valid', 'validPlane() 全部一起'],
+]) {
+  try { await fs.setDoc(diagDoc(test), plane()); log('ok', '✓', test.padEnd(6), what); }
+  catch (e) { log('bad', '✗', test.padEnd(6), what, '→', errText(e)); }
 }
+
+try {
+  const id = diagDoc('x').id, b = fs.writeBatch(db);
+  b.set(fs.doc(db, '_diag', 'pairb', 'docs', id), { uid });
+  b.set(fs.doc(db, '_diag', 'pair', 'docs', id), { uid });
+  await b.commit(); log('ok', '✓ pair   同一批寫入裡 getAfter 讀另一份新文件');
+} catch (e) { log('bad', '✗ pair   同一批寫入裡 getAfter 讀另一份新文件 →', errText(e)); }
+
+log('', '… 等 21 秒（users 有 20 秒冷卻）');
+await sleep(21000);
+try {
+  const b = fs.writeBatch(db);
+  b.set(fs.doc(db, 'users', uid), { last: fs.serverTimestamp() });
+  b.set(diagDoc('user'), { x: 1 });
+  await b.commit(); log('ok', '✓ user   getAfter(users).last == request.time');
+} catch (e) { log('bad', '✗ user   getAfter(users).last == request.time →', errText(e)); }
+
+log('', '… 再等 21 秒，最後測一次完整寫入');
+await sleep(21000);
+try {
+  const ref = fs.doc(fs.collection(db, 'planes')), b = fs.writeBatch(db);
+  b.set(fs.doc(db, 'users', uid), { last: fs.serverTimestamp() });
+  b.set(ref, plane(-60.0512345, -140.0512345));   // 放在南太平洋，不會出現在大家附近
+  b.set(fs.doc(db, 'photos', ref.id), { img: 'data:image/jpeg;base64,AAAA', uid, createdAt: fs.serverTimestamp() });
+  await b.commit(); log('ok', '✓ 完整寫入成功（planes/' + ref.id + '）');
+} catch (e) { log('bad', '✗ 完整寫入 →', errText(e)); }
+log('', '完成，把這頁截圖給 Claude。');
 </script>
 </body>
 </html>

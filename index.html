@@ -391,6 +391,12 @@ function grainify(g) {
 }
 blankPhoto();
 function scaledCopy(src, w, h) { const c = makeCanvas(w, h); c.getContext('2d').drawImage(src, 0, 0, w, h); return c; }
+function jpegUnder(src, w, h, maxChars, q) {   // JPEG data URL that fits the size limit in the Firestore rules
+  let c = scaledCopy(src, w, h), url = c.toDataURL('image/jpeg', q);
+  while (url.length > maxChars && q > 0.4) { q -= 0.08; url = c.toDataURL('image/jpeg', q); }
+  while (url.length > maxChars && w > 96) { w = Math.round(w * 0.82); h = Math.round(h * 0.82); c = scaledCopy(src, w, h); url = c.toDataURL('image/jpeg', q); }
+  return url;
+}
 
 function paintCreases(cv, kDone) {
   const g = cv.getContext('2d');
@@ -830,15 +836,17 @@ function launch() {
   const my = fl.my;
   dbReady.then(() => {
     if (!db) return;
-    let img = scaledCopy(photoCv, 720, 1080).toDataURL('image/jpeg', 0.8);
-    if (img.length > 880000) img = scaledCopy(photoCv, 600, 900).toDataURL('image/jpeg', 0.7);
-    my.saving = db.save(land, scaledCopy(photoCv, 192, 288).toDataURL('image/jpeg', 0.72), img)
+    const thumb = jpegUnder(photoCv, 192, 288, 45000, 0.72), img = jpegUnder(photoCv, 720, 1080, 800000, 0.8);
+    my.saving = db.save(land, thumb, img)
       .then(id => {
         const o = planes.get(my.id);
         if (o) { planes.delete(o.id); o.id = id; planes.set(id, o); }
         my.id = id;
       })
-      .catch(e => { console.warn('[plane] save failed:', e); my.failed = true; });
+      .catch(e => {
+        console.warn('[plane] save failed:', e?.code, e?.message, { thumbChars: thumb.length, imgChars: img.length, lat: land.lat, lng: land.lng, uid: db.uid() });
+        my.failed = true;
+      });
   });
   go('fly');
 }
