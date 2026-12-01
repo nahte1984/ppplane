@@ -4,42 +4,59 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>_plane</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl.css">
 <style>
-  html,body{margin:0;height:100%;background:#ecebe7;overflow:hidden;touch-action:none;
+  html,body{margin:0;height:100%;overflow:hidden;background:#eceeec;touch-action:none;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Helvetica Neue",sans-serif;color:#222;
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-  canvas{display:block;cursor:pointer}
-  body.done canvas{cursor:grab}
-  #ui{position:fixed;left:0;right:0;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:12px;pointer-events:none}
-  .row{display:flex;gap:8px;pointer-events:auto}
-  button{font:inherit;font-size:14px;letter-spacing:.08em;padding:11px 20px;border-radius:999px;border:1px solid rgba(0,0,0,.12);
-    background:rgba(255,255,255,.85);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#222;cursor:pointer;transition:opacity .3s}
-  button:active{transform:scale(.97)}
-  button.ghost{background:transparent;border-color:transparent;color:#888;font-size:13px;padding:8px 12px}
-  #bar{width:min(300px,64vw);height:22px;pointer-events:auto;cursor:pointer;position:relative;transition:opacity .4s}
-  #bar i,#bar b{position:absolute;left:0;top:10px;height:2px;border-radius:2px}
-  #bar i{right:0;background:rgba(0,0,0,.1)}
-  #bar b{background:#333;width:0}
-  #hint{font-size:12px;color:#999;letter-spacing:.12em;min-height:14px;text-align:center;transition:opacity .4s}
+  #map{position:fixed;inset:0;z-index:0}
+  #vig{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity 1.4s ease;
+    background:radial-gradient(ellipse 58% 52% at 50% 47%,rgba(20,20,26,0) 0%,rgba(20,20,26,0) 38%,rgba(20,20,26,.36) 100%)}
+  #vig.on{opacity:1}
+  #gl{position:fixed;inset:0;z-index:2;pointer-events:none}
+  #flash{position:fixed;inset:0;z-index:6;background:#fff;opacity:0;pointer-events:none;transition:opacity .6s ease-out}
+  #flash.on{opacity:.9;transition:none}
+  #ui{position:fixed;left:0;right:0;bottom:calc(30px + env(safe-area-inset-bottom));z-index:4;display:flex;flex-direction:column;align-items:center;gap:14px;pointer-events:none}
+  #hint{font-size:12.5px;color:#444;letter-spacing:.12em;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.78);
+    -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:opacity .5s;text-align:center;max-width:86vw}
+  #hint:empty{opacity:0}
+  .row{display:flex;gap:10px;align-items:center;pointer-events:auto;transition:opacity .4s}
   .hide{display:none!important}
-  .fade{opacity:0!important;pointer-events:none!important}
-  #drop{position:fixed;inset:12px;border:1.5px dashed rgba(0,0,0,.25);border-radius:18px;pointer-events:none;opacity:0;transition:opacity .2s}
+  button{font:inherit;font-size:14px;letter-spacing:.08em;padding:12px 22px;border-radius:999px;border:1px solid rgba(0,0,0,.1);
+    background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#222;cursor:pointer;
+    box-shadow:0 2px 14px rgba(0,0,0,.08)}
+  button:active{transform:scale(.97)}
+  button.small{font-size:12.5px;padding:9px 14px;background:rgba(255,255,255,.72)}
+  button.fly{font-family:"Didot","Bodoni 72","Times New Roman",serif;font-style:italic;font-size:19px;letter-spacing:.04em;padding:12px 30px}
+  button.read{font-family:"Songti TC","Noto Serif TC","PMingLiU",serif;font-size:20px;letter-spacing:.2em;padding:12px 30px 12px 36px}
+  button.shot{width:68px;height:68px;padding:0;border-radius:50%;border:3px solid #fff;background:rgba(255,255,255,.35);box-shadow:0 0 0 1px rgba(0,0,0,.15),0 4px 18px rgba(0,0,0,.18)}
+  button.shot::after{content:"";display:block;width:52px;height:52px;margin:5px;border-radius:50%;background:#fff}
+  #drop{position:fixed;inset:12px;z-index:5;border:1.5px dashed rgba(0,0,0,.3);border-radius:18px;pointer-events:none;opacity:0;transition:opacity .2s}
   body.dragging #drop{opacity:1}
+  body.grab #map{cursor:grab}
+  .maplibregl-ctrl-attrib{font-size:10px;opacity:.75}
 </style>
 </head>
 <body>
+<div id="map"></div>
+<div id="vig"></div>
+<div id="flash"></div>
 <div id="drop"></div>
 <div id="ui">
-  <div id="hint">上傳一張照片，把它摺成紙飛機</div>
-  <div id="bar" class="fade"><i></i><b></b></div>
-  <div class="row" id="rowStart"><button id="btnUpload">上傳照片</button><button class="ghost" id="btnBlank">直接摺</button></div>
-  <div class="row hide" id="rowDone"><button id="btnAgain">再摺一次</button><button id="btnNew">換照片</button></div>
+  <div id="hint"></div>
+  <div class="row hide" id="rowReady"><button id="bUpload">上傳照片</button><button id="bCam">拍照</button></div>
+  <div class="row hide" id="rowCam"><button class="small" id="bCamCancel">取消</button><button class="shot" id="bShot" aria-label="拍照"></button><button class="small" id="bFlip">⇄</button></div>
+  <div class="row hide" id="rowDone"><button class="fly" id="bFly">Let it Fly</button></div>
+  <div class="row hide" id="rowBrowse"><button id="bAgain">再摺一次</button></div>
+  <div class="row hide" id="rowRead"><button class="read" id="bRead">閱。</button></div>
 </div>
 <input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl.mjs';
 
 /* =========================================================================
    Paper & fold plan  (model space: portrait sheet, nose up, +z = white side)
@@ -300,35 +317,58 @@ function pose(k, t) {
   geo.computeVertexNormals();
 }
 
+
 /* =========================================================================
-   Rendering
+   Overlay renderer — transparent, on top of the map.
+   1 world unit = 1 CSS pixel on the ground plane (z = 0); +z points at the viewer.
    ========================================================================= */
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const AX = V(1, 0, 0), AY = V(0, 1, 0), AZ = V(0, 0, 1);
+const qAxis = (ax, a) => new THREE.Quaternion().setFromAxisAngle(ax, a);
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const easeIO = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const ss = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const SRGB = THREE.SRGBColorSpace;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.VSMShadowMap;
-document.body.prepend(renderer.domElement);
+renderer.domElement.id = 'gl';
+document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xecebe7);
-const camera = new THREE.PerspectiveCamera(28, innerWidth / innerHeight, 10, 8000);
-const TAN = Math.tan(THREE.MathUtils.degToRad(14));
+const FOV = 30, TANH = Math.tan(FOV * PI / 360);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 10, 10000);
+let W = 1, H = 1, MIN = 1;
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.7 * PI));
-const sun = new THREE.DirectionalLight(0xffffff, 0.33 * PI);
-sun.position.set(-170, 230, 700);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -340, right: 340, top: 340, bottom: -340, near: 150, far: 1500 });
-sun.shadow.radius = 14; sun.shadow.blurSamples = 20; sun.shadow.bias = -0.0006;
-scene.add(sun, sun.target);
+// spotlight look: low ambient + one soft-edged spot that follows the paper
+scene.add(new THREE.AmbientLight(0xffffff, 0.34 * PI));
+const SPOT = 0.68 * PI;
+const spot = new THREE.SpotLight(0xffffff, 0, 0, 0.5, 1, 0);
+spot.castShadow = true;
+spot.shadow.mapSize.set(1024, 1024);
+spot.shadow.radius = 12; spot.shadow.blurSamples = 16; spot.shadow.bias = -0.0004;
+scene.add(spot, spot.target);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.ShadowMaterial({ opacity: 0.15 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
 ground.receiveShadow = true;
 scene.add(ground);
 
-// textures ------------------------------------------------
+function resize() {
+  W = innerWidth; H = innerHeight; MIN = Math.min(W, H);
+  const z = (H / 2) / TANH;
+  camera.aspect = W / H; camera.near = z * 0.02; camera.far = z * 3;
+  camera.position.set(0, 0, z); camera.updateProjectionMatrix();
+  renderer.setSize(W, H);
+  ground.scale.set(W * 4, H * 4, 1);
+}
+resize();
+addEventListener('resize', resize);
+
+/* ---------------- textures ---------------- */
 function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 const grainCv = makeCanvas(512, 768);
 {
@@ -336,38 +376,44 @@ const grainCv = makeCanvas(512, 768);
   for (let i = 0; i < im.data.length; i += 4) { const n = 250 + (Math.random() * 6 - 3); im.data[i] = n; im.data[i + 1] = n; im.data[i + 2] = n - 2; im.data[i + 3] = 255; }
   g.putImageData(im, 0, 0);
 }
-const grainTex = new THREE.CanvasTexture(grainCv); grainTex.colorSpace = THREE.SRGBColorSpace;
-
+const grainTex = new THREE.CanvasTexture(grainCv); grainTex.colorSpace = SRGB;
+function mirrorTex(t) {   // the photo is printed on the back faces → mirror u
+  t.colorSpace = SRGB; t.repeat.set(-1, 1); t.offset.set(1, 0);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
 const photoCv = makeCanvas(1024, 1536);
-const photoTex = new THREE.CanvasTexture(photoCv);
-photoTex.colorSpace = THREE.SRGBColorSpace;
-photoTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-photoTex.repeat.set(-1, 1); photoTex.offset.set(1, 0);      // seen from the back side
-photoCv.getContext('2d').drawImage(grainCv, 0, 0, 1024, 1536);
+const photoTex = mirrorTex(new THREE.CanvasTexture(photoCv));
+function blankPhoto() { photoCv.getContext('2d').drawImage(grainCv, 0, 0, 1024, 1536); photoTex.needsUpdate = true; }
+function grainify(g) {
+  g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.5; g.drawImage(grainCv, 0, 0, 1024, 1536);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
+blankPhoto();
+function scaledCopy(src, w, h) { const c = makeCanvas(w, h); c.getContext('2d').drawImage(src, 0, 0, w, h); return c; }
 
-const creaseCv = makeCanvas(512, 768);
-const creaseTex = new THREE.CanvasTexture(creaseCv);
-let creaseDrawn = -1;
-function drawCreases(kDone) {
-  if (kDone === creaseDrawn) return; creaseDrawn = kDone;
-  const g = creaseCv.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, 512, 768);
+function paintCreases(cv, kDone) {
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
   g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.lineCap = 'round'; g.filter = 'blur(0.6px)';
   g.beginPath();
   for (const c of creases) if (c.step < kDone) {
-    g.moveTo((c.a[0] / PW + 0.5) * 512, (0.5 - c.a[1] / PL) * 768);
-    g.lineTo((c.b[0] / PW + 0.5) * 512, (0.5 - c.b[1] / PL) * 768);
+    g.moveTo((c.a[0] / PW + 0.5) * cv.width, (0.5 - c.a[1] / PL) * cv.height);
+    g.lineTo((c.b[0] / PW + 0.5) * cv.width, (0.5 - c.b[1] / PL) * cv.height);
   }
   g.stroke(); g.filter = 'none';
-  creaseTex.needsUpdate = true;
 }
-drawCreases(0);
+const creaseCv = makeCanvas(512, 768), creaseTex = new THREE.CanvasTexture(creaseCv);
+const creaseAllCv = makeCanvas(512, 768); paintCreases(creaseAllCv, NS);
+const creaseAllTex = new THREE.CanvasTexture(creaseAllCv);
+let creaseDrawn = -1;
+function drawCreases(k) { if (k === creaseDrawn) return; creaseDrawn = k; paintCreases(creaseCv, k); creaseTex.needsUpdate = true; }
 
-const mixU = { value: 0 };
-function patch(mat, back) {
+/* ---------------- materials ---------------- */
+function patch(mat, back, crease, mix) {
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uCrease = { value: creaseTex };
-    sh.uniforms.uMix = mixU;
+    sh.uniforms.uCrease = { value: crease };
+    sh.uniforms.uMix = mix;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPaperUv;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPaperUv = uv;');
@@ -379,43 +425,65 @@ function patch(mat, back) {
         diffuseColor *= texelColor;
         diffuseColor.rgb *= 1.0 - ${back ? '0.22' : '0.13'} * texture2D(uCrease, vPaperUv).r;`);
   };
+  mat.customProgramCacheKey = () => 'paper' + (back ? 'B' : 'F');
+  return mat;
 }
-const matWhite = new THREE.MeshLambertMaterial({ map: grainTex, side: THREE.FrontSide });
-const matPhoto = new THREE.MeshLambertMaterial({ map: photoTex, side: THREE.BackSide });
+const mixU = { value: 0 }, ONE = { value: 1 };
+const matWhite = patch(new THREE.MeshLambertMaterial({ map: grainTex }), false, creaseTex, mixU);
+const matPhoto = patch(new THREE.MeshLambertMaterial({ map: photoTex, side: THREE.BackSide }), true, creaseTex, mixU);
 matWhite.shadowSide = THREE.DoubleSide;
-patch(matWhite, false); patch(matPhoto, true);
-
 const paper = new THREE.Group();
-const meshW = new THREE.Mesh(geo, matWhite), meshP = new THREE.Mesh(geo, matPhoto);
-meshW.castShadow = true; meshW.receiveShadow = meshP.receiveShadow = true;
-meshW.frustumCulled = meshP.frustumCulled = false;
-paper.add(meshW, meshP);
+{
+  const mw = new THREE.Mesh(geo, matWhite), mp = new THREE.Mesh(geo, matPhoto);
+  mw.castShadow = true; mw.receiveShadow = mp.receiveShadow = true;
+  mw.frustumCulled = mp.frustumCulled = false;
+  paper.add(mw, mp);
+}
 scene.add(paper);
 
+// planes resting on the map: same folded shape, lit mostly by their own glow (they sit outside the spot)
+const EMI = new THREE.Color(0.6, 0.6, 0.6);
+const matMapWhite = patch(new THREE.MeshLambertMaterial({ map: grainTex, emissive: EMI, emissiveMap: grainTex }), false, creaseAllTex, ONE);
+const mapPhotoMat = tex => patch(new THREE.MeshLambertMaterial({ map: tex, emissive: EMI, emissiveMap: tex, side: THREE.BackSide }), true, creaseAllTex, ONE);
+pose(NS, 0);
+const restGeo = new THREE.BufferGeometry();
+restGeo.setAttribute('position', new THREE.BufferAttribute(posArr.slice(), 3));
+restGeo.setAttribute('normal', new THREE.BufferAttribute(geo.attributes.normal.array.slice(), 3));
+restGeo.setAttribute('uv', geo.attributes.uv);
+restGeo.setIndex(geo.index);
+restGeo.computeBoundingSphere();
+
+const blobCv = makeCanvas(64, 128);
+{
+  const g = blobCv.getContext('2d'); g.scale(1, 2);
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 31);
+  gr.addColorStop(0, 'rgba(0,0,0,.85)'); gr.addColorStop(0.55, 'rgba(0,0,0,.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+}
+const blobGeo = new THREE.PlaneGeometry(1, 1);
+const blobMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCv), color: 0x1c1c24, transparent: true, opacity: 0.3, depthWrite: false });
+
 /* =========================================================================
-   Display orientations & timeline
+   Orientations, timeline, framing
    ========================================================================= */
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const qAxis = (ax, a) => new THREE.Quaternion().setFromAxisAngle(ax, a);
-const qY = qAxis(V(0, 1, 0), PI), qZ90 = qAxis(V(0, 0, 1), PI / 2);
-let landscape = false;
-const qStartOf = land => land ? qZ90.clone().multiply(qY) : qY.clone();
-// final pose: plane level, nose to the left and a little toward the viewer
-const PRESENT = { yaw: 1.95, pitch: 0.08, bank: 0.3, tilt: 0.82 };
-const qBase = (() => {
+const qY180 = qAxis(AY, PI), qZ90 = qAxis(AZ, PI / 2);
+const qStartOf = land => land ? qZ90.clone().multiply(qY180) : qY180.clone();     // photo side up
+const qBase = (() => {   // plane frame (nose, up, wing) → world (north, up, west)
   const f = V(-KEEL, T2 - BOT, 0).normalize(), n = V(f.y, -f.x, 0), zm = V(0, 0, 1);
   const Mf = new THREE.Matrix4().makeBasis(f, n, zm).transpose();
   const R = new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(-1, 0, 0)).multiply(Mf);
   return new THREE.Quaternion().setFromRotationMatrix(R);
 })();
-let qPresent;
-function makePresent() {
-  const p = window.__pp || PRESENT;
-  qPresent = qAxis(V(0, 0, 1), p.yaw).multiply(qAxis(V(1, 0, 0), p.pitch)).multiply(qAxis(V(0, 1, 0), p.bank)).multiply(qBase);
-}
-makePresent();
-const FWD_MODEL = V(-KEEL, T2 - BOT, 0).normalize();
-const Q = name => name === 'start' ? qStartOf(landscape) : name === 'flat' ? new THREE.Quaternion() : name === 'back' ? qY.clone() : qPresent.clone();
+// 3/4 view of the finished plane (as if seen by a camera tilted 0.82 rad)
+const PRESENT = { yaw: 1.95, pitch: 0.08, bank: 0.3, tilt: 0.82 };
+const qPresentRaw = qAxis(AZ, PRESENT.yaw).multiply(qAxis(AX, PRESENT.pitch)).multiply(qAxis(AY, PRESENT.bank)).multiply(qBase);
+const qTiltInv = qAxis(AX, -PRESENT.tilt);
+const qPresentO = qTiltInv.clone().multiply(qPresentRaw);
+const qFlight = (bearing, bank, pitch) => qAxis(AZ, -bearing * PI / 180).multiply(qAxis(AX, pitch)).multiply(qAxis(AY, bank)).multiply(qBase);
+const qLand = (heading, roll) => qAxis(AZ, -heading * PI / 180).multiply(qAxis(AY, roll)).multiply(qBase);
+
+let tlLandscape = false;
+const Q = n => n === 'start' ? qStartOf(tlLandscape) : n === 'flat' ? new THREE.Quaternion() : n === 'back' ? qY180.clone() : qPresentO.clone();
 
 const SEG = [];
 (function build() {
@@ -431,7 +499,6 @@ const SEG = [];
   let t = 0; for (const s of SEG) { s.t0 = t; t += s.dur; s.t1 = t; }
 })();
 const TOTAL = SEG[SEG.length - 1].t1;
-const easeIO = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 
 function sampleTL(time) {
   let k = 0, t = 0, q = Q('start'), pres = 0, qa = q, qb = q;
@@ -451,45 +518,204 @@ function sampleTL(time) {
   return { k, t, q, pres, qa, qb };
 }
 
-// half extents of a rest state, as the camera sees it
-const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), camQ = new THREE.Quaternion();
-function extents(box, q) {
-  _m.makeRotationFromQuaternion(camQ.clone().invert().multiply(q));
-  const e = _m.elements, pts = box.pts;
+const _m = new THREE.Matrix4();
+function extents(box, q) {   // half width / height on screen, model units
+  _m.makeRotationFromQuaternion(q);
+  const e = _m.elements, p = box.pts;
   let ex = 0, ey = 0;
-  for (let i = 0; i < pts.length; i += 3) {
-    const x = pts[i], y = pts[i + 1], z = pts[i + 2];
-    ex = Math.max(ex, Math.abs(e[0] * x + e[4] * y + e[8] * z));
-    ey = Math.max(ey, Math.abs(e[1] * x + e[5] * y + e[9] * z));
+  for (let i = 0; i < p.length; i += 3) {
+    ex = Math.max(ex, Math.abs(e[0] * p[i] + e[4] * p[i + 1] + e[8] * p[i + 2]));
+    ey = Math.max(ey, Math.abs(e[1] * p[i] + e[5] * p[i + 1] + e[9] * p[i + 2]));
   }
   return [ex, ey];
 }
-const lerp = (a, b, t) => a + (b - a) * t;
+function zminOf(box, q) {    // lowest point below the centre, model units
+  _m.makeRotationFromQuaternion(q);
+  const e = _m.elements, p = box.pts;
+  let z = 1e9;
+  for (let i = 0; i < p.length; i += 3) z = Math.min(z, e[2] * p[i] + e[6] * p[i + 1] + e[10] * p[i + 2]);
+  return z;
+}
+function timelineState() {
+  const s = sampleTL(clock), kb = Math.min(NS, s.k);
+  let ext;
+  if (s.t > 0) {
+    const ea = extents(BOX[kb], s.q), eb = extents(BOX[Math.min(NS, s.k + 1)], s.q), e = smoother(s.t);
+    ext = [lerp(ea[0], eb[0], e), lerp(ea[1], eb[1], e)];
+  } else if (s.qa !== s.qb) {
+    const ea = extents(BOX[kb], s.qa), eb = extents(BOX[kb], s.qb);
+    ext = s.pres > 0 ? [lerp(ea[0], eb[0], s.pres), lerp(ea[1], eb[1], s.pres)] : [Math.max(ea[0], eb[0]), Math.max(ea[1], eb[1])];
+  } else ext = extents(BOX[kb], s.q);
+  return { k: s.k, t: s.t, q: s.q, pres: s.pres, ext };
+}
+
+const HOVER = 85, PLANE_LEN = 190;
+const stageY = () => H * 0.035;
+const BASE_Z = () => 0.05 * MIN;                 // the sheet floats a little above the map (and the planes on it)
+const CAMZ = () => (H / 2) / TANH;
+const fit0 = ext => Math.min((W < H ? 0.56 : 0.6) * H / 2 / ext[1], 0.82 * W / 2 / ext[0]);
+function fit(ext, pres = 0) {                    // scale that frames the shape, corrected for its height (perspective)
+  const s0 = fit0(ext);
+  return s0 * (CAMZ() - (BASE_Z() + pres * HOVER * s0)) / CAMZ();
+}
+const sizePx = z => clamp(78 * Math.pow(2, (z - 15) * 0.45), 30, 150);   // plane length on the map
+const _c = new THREE.Vector3(), CN = V(...BOX[NS].c);
+function setXform(obj, x, y, z, s, q, c = CN) {   // put model point c at (x,y,z)
+  _c.copy(c).applyQuaternion(q).multiplyScalar(s);
+  obj.position.set(x - _c.x, y - _c.y, z - _c.z);
+  obj.quaternion.copy(q); obj.scale.setScalar(s);
+}
+function presentPose() {
+  const q = qPresentO.clone(), s = fit(extents(BOX[NS], q), 1);
+  return { P: V(0, stageY(), Math.max(0.6 - zminOf(BOX[NS], q) * s, HOVER * s) + BASE_Z()), s, q };
+}
+function tweenPose(a, b, e) {
+  const P = a.P.clone().lerp(b.P, e);
+  P.z += Math.sin(PI * e) * 0.12 * MIN;
+  return { P, s: a.s * Math.pow(b.s / a.s, e), q: a.q.clone().slerp(b.q, e) };
+}
 
 /* =========================================================================
-   State machine & interaction
+   Map (OpenFreeMap · Positron, no text)
+   ========================================================================= */
+const DEFAULT_LL = [121.5170, 25.0478];          // used if location isn't available
+let userLL = DEFAULT_LL.slice(), noLocation = false;
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/positron',
+  center: DEFAULT_LL, zoom: 15.2, minZoom: 9, maxZoom: 18.5,
+  dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 0,
+  attributionControl: { compact: true }, fadeDuration: 0,
+});
+map.on('style.load', () => {
+  for (const l of map.getStyle().layers) if (l.type === 'symbol') map.removeLayer(l.id);   // drop every label & icon
+});
+const HANDLERS = ['dragPan', 'scrollZoom', 'boxZoom', 'doubleClickZoom', 'touchZoomRotate', 'keyboard'];
+function mapInteractive(on) {
+  for (const h of HANDLERS) on ? map[h].enable() : map[h].disable();
+  map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
+  document.body.classList.toggle('grab', on);
+}
+mapInteractive(false);
+
+/* ---------------- planes on the map ---------------- */
+const planes = new Map();
+function addPlane(d) {
+  if (planes.has(d.id)) return planes.get(d.id);
+  const o = { ...d, q: qLand(d.heading, d.roll || 0), hidden: false };
+  o.zmin = zminOf(BOX[NS], o.q);
+  planes.set(d.id, o);
+  const build = tex => {
+    o.tex = tex; o.mat = mapPhotoMat(tex);
+    o.g = new THREE.Group();
+    o.mf = new THREE.Mesh(restGeo, matMapWhite); o.mb = new THREE.Mesh(restGeo, o.mat);
+    o.mf.userData.plane = o.mb.userData.plane = o;
+    o.g.add(o.mf, o.mb);
+    o.sh = new THREE.Mesh(blobGeo, blobMat); o.sh.renderOrder = -1;
+    scene.add(o.sh, o.g);
+  };
+  if (d.thumbCanvas) build(mirrorTex(new THREE.CanvasTexture(d.thumbCanvas)));
+  else {
+    const img = new Image();
+    img.onload = () => { const t = mirrorTex(new THREE.Texture(img)); t.needsUpdate = true; build(t); };
+    img.src = d.thumb;
+  }
+  return o;
+}
+function dropPlane(o) {
+  planes.delete(o.id);
+  if (o.g) { scene.remove(o.g, o.sh); o.mat.dispose(); o.tex.dispose(); o.fullTex?.dispose(); }
+}
+function mapPose(o) {
+  const s = sizePx(map.getZoom()) / PLANE_LEN, p = map.project([o.lng, o.lat]);
+  return { P: V(p.x - W / 2, H / 2 - p.y, -o.zmin * s + 0.6), s, q: o.q.clone() };
+}
+function placePlanes() {
+  const s = sizePx(map.getZoom()) / PLANE_LEN, L = s * PLANE_LEN, m = 160;
+  for (const o of planes.values()) {
+    if (!o.g) continue;
+    const p = map.project([o.lng, o.lat]), x = p.x - W / 2, y = H / 2 - p.y;
+    const vis = !o.hidden && x > -W / 2 - m && x < W / 2 + m && y > -H / 2 - m && y < H / 2 + m;
+    o.g.visible = o.sh.visible = vis;
+    o.screen = vis ? { x, y, r: L * 0.5 } : null;
+    if (!vis) continue;
+    setXform(o.g, x, y, -o.zmin * s + 0.6, s, o.q);
+    o.sh.position.set(x + L * 0.07, y - L * 0.1, 0.3);
+    o.sh.scale.set(L * 0.6, L * 1.05, 1);
+    o.sh.rotation.z = -o.heading * PI / 180;
+  }
+}
+const raycaster = new THREE.Raycaster();
+function pickPlane(cx, cy) {
+  raycaster.setFromCamera(new THREE.Vector2(cx / W * 2 - 1, -(cy / H) * 2 + 1), camera);
+  const meshes = [];
+  for (const o of planes.values()) if (o.g?.visible) meshes.push(o.mf, o.mb);
+  const hit = raycaster.intersectObjects(meshes, false)[0];
+  if (hit) return hit.object.userData.plane;
+  let best = null, bd = 1e9;
+  for (const o of planes.values()) if (o.screen) {
+    const d = Math.hypot(o.screen.x - (cx - W / 2), o.screen.y - (H / 2 - cy));
+    if (d < o.screen.r + 18 && d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+
+/* ---------------- Firebase ---------------- */
+let db = null;
+const dbReady = (async () => {
+  try {
+    const { firebaseConfig } = await import('./firebase-config.js');
+    if (firebaseConfig && firebaseConfig.apiKey) db = await (await import('./db.js')).createDB(firebaseConfig);
+  } catch (e) { console.warn('[plane] Firebase is off:', e); }
+})();
+let loadTimer = 0;
+function scheduleLoad(ms = 450) { clearTimeout(loadTimer); loadTimer = setTimeout(loadNearby, ms); }
+map.on('moveend', () => { if (mode === 'browse') scheduleLoad(); });
+async function loadNearby() {
+  await dbReady;
+  if (!db) return;
+  const b = map.getBounds(), px = (b.getEast() - b.getWest()) * 0.15, py = (b.getNorth() - b.getSouth()) * 0.15;
+  try {
+    const list = await db.near({ west: b.getWest() - px, east: b.getEast() + px, south: b.getSouth() - py, north: b.getNorth() + py });
+    for (const d of list) if (!planes.has(d.id)) addPlane(d);
+    if (planes.size > 220) {   // keep memory in check: forget the farthest
+      const c = map.getCenter(), far = [...planes.values()].filter(o => !o.local && o !== view?.o)
+        .sort((a, b) => Math.hypot(b.lat - c.lat, b.lng - c.lng) - Math.hypot(a.lat - c.lat, a.lng - c.lng));
+      while (planes.size > 220 && far.length) dropPlane(far.shift());
+    }
+  } catch (e) { console.warn('[plane] could not load planes:', e); }
+}
+
+/* =========================================================================
+   UI & modes
    ========================================================================= */
 const $ = id => document.getElementById(id);
-const ui = { hint: $('hint'), bar: $('bar'), fill: document.querySelector('#bar b'), start: $('rowStart'), done: $('rowDone') };
-let mode = 'intro';          // intro · ready · loaded · fold · rewind · done
-let clock = 0, modeT = 0, playing = true, scrubbing = false;
-let qHold = Q('start'), qHoldFrom = Q('start'), qHoldT = 1;    // orientation while the sheet just lies there
-let mixFrom = 0, mixTo = 0, mixT = 1;
-let pending = null;          // photo waiting for a rewind to finish
-let idleT = 0, fly = -1;
-const userQ = new THREE.Quaternion(), spin = { x: 0, y: 0 };
-let camD = 0, camX = 0, camY = 0;
-
-function setUI() {
-  const folding = mode === 'fold' || mode === 'rewind' || mode === 'done';
-  ui.start.classList.toggle('hide', !(mode === 'ready' || mode === 'intro'));
-  ui.done.classList.toggle('hide', mode !== 'done');
-  ui.bar.classList.toggle('fade', !folding);
-  ui.hint.textContent = mode === 'done' ? '拖曳旋轉 · 點一下讓它飛' : (mode === 'ready' || mode === 'intro') ? '上傳一張照片，把它摺成紙飛機' : '';
-  document.body.classList.toggle('done', mode === 'done');
+const ROWS = ['rowReady', 'rowCam', 'rowDone', 'rowBrowse', 'rowRead'];
+const showRow = id => { for (const r of ROWS) $(r).classList.toggle('hide', r !== id); };
+const hint = t => { $('hint').textContent = t || ''; };
+let mode = 'boot', modeT = 0;
+function go(m) {
+  mode = m; modeT = 0;
+  const msg = {
+    boot: '正在找你所在的位置…',
+    ready: (noLocation ? '沒有取得位置，先從台北起飛 · ' : '') + '上傳一張照片，或用相機拍一張',
+    done: '拖曳旋轉，看看這架飛機',
+    browse: db ? '拖曳地圖，看看別人的紙飛機' : '拖曳地圖看看（還沒連上雲端，只看得到自己的飛機）',
+  };
+  hint(msg[m]);
+  showRow({ ready: 'rowReady', camera: 'rowCam', done: 'rowDone', browse: 'rowBrowse' }[m] ?? null);
+  $('vig').classList.toggle('on', ['intro', 'ready', 'camera', 'loaded', 'fold', 'done', 'view'].includes(m));
+  mapInteractive(m === 'browse');
 }
-function go(m) { mode = m; modeT = 0; setUI(); }
+function flash() { const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
 
+let clock = 0, speed = 1, landscape = false;
+let qHold = qStartOf(false), qHoldFrom = qHold.clone(), qHoldT = 1;
+let mixFrom = 0, mixTo = 0, mixT = 1;
+const userQ = new THREE.Quaternion(), spin = { x: 0, y: 0 };
+let idleT = 0;
+
+/* ---------------- photo: upload ---------------- */
 function drawPhoto(img) {
   const g = photoCv.getContext('2d'), cw = 1024, ch = 1536, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   landscape = iw > ih * 1.05;
@@ -498,189 +724,366 @@ function drawPhoto(img) {
   if (landscape) { g.translate(cw, 0); g.rotate(PI / 2); tw = ch; th = cw; }
   const s = Math.max(tw / iw, th / ih);
   g.drawImage(img, (tw - iw * s) / 2, (th - ih * s) / 2, iw * s, ih * s);
-  g.restore();
-  g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.5; g.drawImage(grainCv, 0, 0, cw, ch);
-  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.restore(); grainify(g);
   photoTex.needsUpdate = true;
 }
 function applyPhoto(img) {
-  const wasLand = landscape;
-  if (img) drawPhoto(img); else landscape = false;
-  qHoldFrom = qStartOf(wasLand); qHold = qStartOf(landscape); qHoldT = 0;
-  mixFrom = img ? 0 : mixU.value; mixTo = img ? 1 : mixU.value; mixT = 0;
+  const was = landscape;
+  drawPhoto(img);
+  matPhoto.map = photoTex;
+  qHoldFrom = qStartOf(was); qHold = qStartOf(landscape); qHoldT = 0;
+  tlLandscape = landscape;
+  mixFrom = 0; mixTo = 1; mixT = 0;
   go('loaded');
 }
 async function loadFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
+  if (!file || !file.type.startsWith('image/') || !(mode === 'ready' || mode === 'camera')) return;
   const url = URL.createObjectURL(file), img = new Image();
   img.src = url;
-  try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); return; }
-  if (mode === 'ready' || mode === 'intro' || mode === 'loaded') applyPhoto(img);
-  else { pending = img; go('rewind'); }
+  try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); hint('這張照片讀不出來，換一張試試'); return; }
+  stopStream();
+  applyPhoto(img);
+  URL.revokeObjectURL(url);
 }
 
-$('btnUpload').onclick = () => $('file').click();
-$('btnNew').onclick = () => $('file').click();
-$('btnBlank').onclick = () => { mixFrom = mixTo = mixU.value; mixT = 1; qHoldT = 1; go('loaded'); modeT = 0.8; };
-$('btnAgain').onclick = () => { pending = 'again'; go('rewind'); };
-$('file').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
-addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+/* ---------------- photo: camera (live on the paper) ---------------- */
+let stream = null, video = null, videoTex = null, facing = 'environment', mirrored = false;
+async function startStream() {
+  stopStream();
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+  if (!video) {
+    video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+    Object.assign(video.style, { position: 'fixed', left: '0', top: '0', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none' });
+    document.body.appendChild(video);
+    videoTex = new THREE.VideoTexture(video); videoTex.colorSpace = SRGB;
+  }
+  video.srcObject = stream;
+  await video.play();
+  const fm = stream.getVideoTracks()[0].getSettings().facingMode;
+  mirrored = fm ? fm === 'user' : !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+}
+function stopStream() { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+function fitVideoTex() {   // cover-crop the feed onto the 2:3 sheet
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const va = vw / vh, pa = PW / PL;
+  let r = 1, ry = 1;
+  if (va > pa) r = pa / va; else ry = va / pa;
+  if (mirrored) { videoTex.repeat.set(r, ry); videoTex.offset.set((1 - r) / 2, (1 - ry) / 2); }
+  else { videoTex.repeat.set(-r, ry); videoTex.offset.set((1 + r) / 2, (1 - ry) / 2); }
+}
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) { $('fileCam').click(); return; }
+  try { await startStream(); }
+  catch (e) { console.warn(e); hint('沒辦法開啟相機，改用上傳照片吧'); return; }
+  if (mode !== 'ready') { stopStream(); return; }
+  matPhoto.map = videoTex; mixFrom = mixTo = 1; mixT = 1;
+  go('camera');
+  navigator.mediaDevices.enumerateDevices()
+    .then(d => $('bFlip').classList.toggle('hide', d.filter(x => x.kind === 'videoinput').length < 2))
+    .catch(() => $('bFlip').classList.add('hide'));
+}
+function snap() {
+  if (!video?.videoWidth) return;
+  const g = photoCv.getContext('2d'), vw = video.videoWidth, vh = video.videoHeight, cw = 1024, ch = 1536, s = Math.max(cw / vw, ch / vh);
+  g.save(); g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
+  if (mirrored) { g.translate(cw, 0); g.scale(-1, 1); }
+  g.drawImage(video, (cw - vw * s) / 2, (ch - vh * s) / 2, vw * s, vh * s);
+  g.restore(); grainify(g);
+  photoTex.needsUpdate = true;
+  stopStream();
+  matPhoto.map = photoTex; flash();
+  landscape = tlLandscape = false;
+  qHoldFrom = qStartOf(false); qHold = qStartOf(false); qHoldT = 1;
+  go('loaded');
+}
+
+/* ---------------- flight ---------------- */
+let fl = null;
+function launch() {
+  const start = map.unproject([W / 2, H / 2 - stageY()]);
+  const D = 5 + Math.random() * 20, N = 900;          // km travelled
+  const pts = new Float64Array((N + 1) * 3);
+  let lat = start.lat, lng = start.lng, b = Math.random() * 360;
+  const A = (70 + Math.random() * 170) * (Math.random() < 0.5 ? -1 : 1), bias = (Math.random() - 0.5) * 120;
+  const f = [0.5 + Math.random(), 1.6 + Math.random() * 1.8, 4 + Math.random() * 3], ph = f.map(() => Math.random() * 2 * PI);
+  for (let i = 0; i <= N; i++) {
+    pts[i * 3] = lng; pts[i * 3 + 1] = lat; pts[i * 3 + 2] = b;
+    const u = i / N;
+    b += (bias + A * (0.55 * Math.sin(2 * PI * f[0] * u + ph[0]) + 0.3 * Math.sin(2 * PI * f[1] * u + ph[1]) + 0.15 * Math.sin(2 * PI * f[2] * u + ph[2]))) / N;
+    const ds = D / N, br = b * PI / 180;
+    lat += ds * Math.cos(br) / 110.574;
+    lng += ds * Math.sin(br) / (111.32 * Math.cos(lat * PI / 180));
+  }
+  const z0 = map.getZoom();
+  const land = {
+    lat: pts[N * 3 + 1], lng: pts[N * 3], heading: ((pts[N * 3 + 2] % 360) + 360) % 360,
+    roll: (Math.random() - 0.5) * 0.3, km: Math.round(D * 10) / 10, landscape,
+  };
+  const c = map.getCenter();
+  fl = {
+    pts, N, D, T: 8.5 + D * 0.26, t: 0, z0, zc: clamp(z0 - 1.3 - Math.log2(D / 5) * 0.95, 10.8, z0 - 1), zl: z0,
+    cam: [c.lng, c.lat], qFrom: qCur.clone(), sFrom: sCur, zFrom: P.z, bank: 0, land, landed: 0,
+    my: { ...land, id: 'local-' + Date.now(), local: true, thumbCanvas: scaledCopy(photoCv, 256, 384), fullCanvas: scaledCopy(photoCv, 1024, 1536) },
+  };
+  const my = fl.my;
+  dbReady.then(() => {
+    if (!db) return;
+    let img = scaledCopy(photoCv, 720, 1080).toDataURL('image/jpeg', 0.8);
+    if (img.length > 880000) img = scaledCopy(photoCv, 600, 900).toDataURL('image/jpeg', 0.7);
+    my.saving = db.save(land, scaledCopy(photoCv, 192, 288).toDataURL('image/jpeg', 0.72), img)
+      .then(id => {
+        const o = planes.get(my.id);
+        if (o) { planes.delete(o.id); o.id = id; planes.set(id, o); }
+        my.id = id;
+      })
+      .catch(e => { console.warn('[plane] save failed:', e); my.failed = true; });
+  });
+  go('fly');
+}
+function flyStep(dt) {
+  fl.t += dt;
+  const u = Math.min(1, fl.t / fl.T), g = 0.5 - 0.5 * Math.cos(PI * u), P_ = fl.pts, N = fl.N;
+  const fi = g * N, i0 = Math.min(N - 1, Math.floor(fi)), fr = fi - i0;
+  const lng = lerp(P_[i0 * 3], P_[i0 * 3 + 3], fr), lat = lerp(P_[i0 * 3 + 1], P_[i0 * 3 + 4], fr), bear = lerp(P_[i0 * 3 + 2], P_[i0 * 3 + 5], fr);
+  // bank into the turns
+  const j0 = Math.max(0, i0 - 3), j1 = Math.min(N, i0 + 3);
+  const rate = (P_[j1 * 3 + 2] - P_[j0 * 3 + 2]) / (j1 - j0) * N * (0.5 * PI * Math.sin(PI * u) / fl.T);   // deg / s
+  fl.bank = lerp(fl.bank, clamp(rate * 0.02, -0.8, 0.8), 1 - Math.exp(-dt * 4));
+  // the map follows (a little behind), zooming out on the way and back in to land
+  const z = u < 0.3 ? lerp(fl.z0, fl.zc, ss(u / 0.3)) : u < 0.68 ? fl.zc : lerp(fl.zc, fl.zl, ss((u - 0.68) / 0.32));
+  const kc = 1 - Math.exp(-dt * (u > 0.8 ? 3.5 : 1.5));
+  fl.cam[0] = lerp(fl.cam[0], lng, kc); fl.cam[1] = lerp(fl.cam[1], lat, kc);
+  map.jumpTo({ center: fl.cam, zoom: z });
+  const p = map.project([lng, lat]);
+  // size & height above the map
+  const sC = 0.24 * MIN / PLANE_LEN, sL = sizePx(fl.zl) / PLANE_LEN;
+  const s = u < 0.2 ? fl.sFrom * Math.pow(sC / fl.sFrom, ss(u / 0.2)) : u < 0.7 ? sC : sC * Math.pow(sL / sC, ss((u - 0.7) / 0.3));
+  const qL = qLand(fl.land.heading, fl.land.roll), zRest = 0.6 - zminOf(BOX[NS], qL) * s, cruise = 0.2 * MIN;
+  let alt = u < 0.2 ? lerp(fl.zFrom, cruise, ss(u / 0.2)) : cruise * (1 + 0.06 * Math.sin(fl.t * 1.7));
+  if (u > 0.66) alt = lerp(alt, zRest, 1 - Math.pow(1 - clamp((u - 0.66) / 0.31, 0, 1), 2));
+  const settle = ss((u - 0.85) / 0.13);
+  const pitch = 0.2 * Math.sin(PI * clamp(u / 0.3, 0, 1)) - 0.12 * Math.sin(PI * clamp((u - 0.62) / 0.3, 0, 1)) + 0.03 * Math.sin(fl.t * 5.3) * (1 - settle);
+  const tilt = 0.5 * (1 - ss((u - 0.72) / 0.2));          // seen a little from behind while flying, straight down to land
+  const q = qAxis(AX, -tilt).multiply(qFlight(bear, fl.bank * (1 - settle), pitch));
+  if (u < 0.16) q.copy(fl.qFrom.clone().slerp(q, ss(u / 0.16)));
+  if (u > 0.9) q.slerp(qL, ss((u - 0.9) / 0.1));
+  return { P: V(p.x - W / 2, H / 2 - p.y, alt), s, q, done: u >= 1 };
+}
+function landed() {
+  const my = fl.my;
+  fl = null;
+  const o = addPlane(my);
+  o.fullTex = mirrorTex(new THREE.CanvasTexture(my.fullCanvas));
+  go('browse');
+  Promise.resolve(my.saving).finally(() => {
+    if (my.failed && mode === 'browse') hint('這架飛機沒能存到雲端，不過還是可以到處看看');
+    scheduleLoad(0);
+  });
+}
+
+/* ---------------- reading someone's plane ---------------- */
+let view = null;
+function openView(o) {
+  if (!o || !o.g || mode !== 'browse') return;
+  view = { o, phase: 'in', t: 0, from: mapPose(o), to: presentPose() };
+  o.hidden = true;
+  tlLandscape = !!o.landscape;
+  matPhoto.map = o.fullTex || o.tex;
+  mixFrom = mixTo = 1; mixT = 1;
+  if (!o.fullTex && !o.local && db) db.photo(o.id).then(src => {
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => { const t = mirrorTex(new THREE.Texture(img)); t.needsUpdate = true; o.fullTex = t; if (view?.o === o) matPhoto.map = t; };
+    img.src = src;
+  }).catch(e => console.warn('[plane] photo:', e));
+  clock = TOTAL; speed = 7; sCur = view.to.s; creaseDrawn = -1;
+  go('view');
+}
+function viewTween(dt) {
+  view.t = Math.min(1, view.t + dt / 0.9);
+  const e = easeIO(view.t);
+  const r = view.phase === 'in' ? tweenPose(view.from, view.to, e) : tweenPose(presentPose(), mapPose(view.o), e);
+  if (view.t >= 1) {
+    if (view.phase === 'in') view.phase = 'unfold';
+    else { view.o.hidden = false; view = null; matPhoto.map = photoTex; go('browse'); }
+  }
+  return r;
+}
+function viewClock(dt) {
+  if (view.phase === 'unfold') { clock -= dt * speed; if (clock <= 0) { clock = 0; view.phase = 'read'; showRow('rowRead'); } }
+  else if (view.phase === 'refold') { clock += dt * speed; if (clock >= TOTAL) { clock = TOTAL; view.phase = 'out'; view.t = 0; } }
+}
+
+/* ---------------- buttons & input ---------------- */
+$('bUpload').onclick = () => $('file').click();
+$('bCam').onclick = openCamera;
+$('bShot').onclick = snap;
+$('bCamCancel').onclick = () => { stopStream(); matPhoto.map = photoTex; mixFrom = mixTo = 0; mixT = 1; go('ready'); };
+$('bFlip').onclick = async () => {
+  facing = facing === 'environment' ? 'user' : 'environment';
+  try { await startStream(); matPhoto.map = videoTex; } catch (e) { console.warn(e); }
+};
+$('bFly').onclick = () => { if (mode === 'done') launch(); };
+$('bRead').onclick = () => { if (view?.phase === 'read') { view.phase = 'refold'; showRow(null); } };
+$('bAgain').onclick = () => {
+  if (mode !== 'browse') return;
+  blankPhoto(); matPhoto.map = photoTex; landscape = tlLandscape = false;
+  mixFrom = mixTo = 0; mixT = 1;
+  qHold = qStartOf(false); qHoldFrom = qHold.clone(); qHoldT = 1;
+  clock = 0; speed = 1; userQ.identity(); sCur = 0; creaseDrawn = -1;
+  map.flyTo({ center: userLL, zoom: 15.2, duration: 1600, essential: true });
+  go('intro');
+};
+for (const id of ['file', 'fileCam']) $(id).onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); if (mode === 'ready' || mode === 'camera') document.body.classList.add('dragging'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); loadFile(e.dataTransfer.files[0]); });
 
-// scrub bar
-function scrubTo(e) { const r = ui.bar.getBoundingClientRect(); clock = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * TOTAL; }
-ui.bar.addEventListener('pointerdown', e => {
-  e.stopPropagation(); scrubbing = true; ui.bar.setPointerCapture(e.pointerId);
-  if (mode !== 'fold') go('fold'); fly = -1; userQ.identity(); scrubTo(e);
-});
-ui.bar.addEventListener('pointermove', e => { if (scrubbing) scrubTo(e); });
-ui.bar.addEventListener('pointerup', () => { scrubbing = false; });
-
-// canvas: tap to upload / drag to rotate / tap to fly
-const cv = renderer.domElement;
+// drag = rotate the finished plane · tap = paper (upload) or a plane on the map (read it)
+const mc = map.getCanvasContainer();
 let drag = null;
-cv.addEventListener('pointerdown', e => {
-  drag = { x: e.clientX, y: e.clientY, moved: 0 };
-  cv.setPointerCapture(e.pointerId);
-});
-cv.addEventListener('pointermove', e => {
+mc.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; });
+addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
-  if (mode === 'done' && fly < 0) {
-    spin.x = dy * 0.008; spin.y = dx * 0.008;
-    userQ.premultiply(qAxis(V(0, 0, 1), spin.y)).premultiply(qAxis(V(1, 0, 0), spin.x));
+  if (mode === 'done') {
+    spin.y = dx * 0.008; spin.x = dy * 0.008;
+    userQ.premultiply(qAxis(AZ, spin.y)).premultiply(qAxis(AX, spin.x));
   }
 });
-cv.addEventListener('pointerup', () => {
+addEventListener('pointerup', e => {
   if (drag && drag.moved < 8) {
-    if (mode === 'ready') $('file').click();
-    else if (mode === 'done' && fly < 0) { fly = 0; spin.x = spin.y = 0; }
+    if (mode === 'ready') {
+      const ex = extents(BOX[0], qCur);
+      if (Math.abs(e.clientX - W / 2) < ex[0] * sCur && Math.abs(H / 2 - stageY() - e.clientY) < ex[1] * sCur) $('file').click();
+    } else if (mode === 'browse') openView(pickPlane(e.clientX, e.clientY));
   }
   drag = null;
 });
 
-addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+/* ---------------- boot: location → map → paper ---------------- */
+go('boot');
+const locate = new Promise(res => {
+  if (!navigator.geolocation) return res(null);
+  const t = setTimeout(() => res(null), 9000);
+  navigator.geolocation.getCurrentPosition(
+    p => { clearTimeout(t); res([p.coords.longitude, p.coords.latitude]); },
+    () => { clearTimeout(t); res(null); },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
 });
+const mapLoaded = new Promise(res => { map.once('load', res); setTimeout(res, 9000); });
+(async () => {
+  const ll = await locate;
+  if (ll) { userLL = ll; map.jumpTo({ center: ll }); } else noLocation = true;
+  await mapLoaded;
+  go('intro');
+})();
 
 /* =========================================================================
    Frame loop
    ========================================================================= */
 const C = new THREE.Vector3(), P = new THREE.Vector3(), qCur = new THREE.Quaternion();
-let last = performance.now();
-setUI();
+let sCur = 0, last = performance.now();
+
+function zminNow(q) {
+  _m.makeRotationFromQuaternion(q);
+  const e = _m.elements, r0 = e[2], r1 = e[6], r2 = e[10];
+  let z = 1e9;
+  for (let i = 0; i < NV; i++) z = Math.min(z, r0 * (posArr[3 * i] - C.x) + r1 * (posArr[3 * i + 1] - C.y) + r2 * (posArr[3 * i + 2] - C.z));
+  return z;
+}
+function updateSpot(R, on, dt) {
+  const L = Math.max(R * 3.4, MIN * 0.9);
+  spot.position.set(P.x - 0.28 * L, P.y + 0.36 * L, P.z + 0.89 * L);
+  spot.target.position.copy(P);
+  spot.angle = clamp(Math.atan(R * 1.5 / L), 0.05, 1.2);
+  spot.shadow.camera.near = L * 0.3; spot.shadow.camera.far = L * 2.5;
+  spot.shadow.camera.updateProjectionMatrix();
+  spot.intensity = lerp(spot.intensity, on ? SPOT : 0, 1 - Math.exp(-dt * 5));
+}
 
 function frame(now) {
   const dt = window.__fixedDt || Math.min(0.05, (now - last) / 1000); last = now; modeT += dt;
-  let k = 0, t = 0, pres = 0, ext, drop = 0, wob = null;
-
   mixT = Math.min(1, mixT + dt / 0.9);
   mixU.value = lerp(mixFrom, mixTo, smoother(mixT));
-  if (window.__pp) makePresent();
-  {   // camera tilts from top-down to a 3/4 view while the plane is presented
-    const pr = (mode === 'fold' || mode === 'done' || mode === 'rewind') ? sampleTL(clock).pres : 0;
-    camQ.copy(qAxis(V(1, 0, 0), (window.__pp || PRESENT).tilt * easeIO(pr)));
-  }
-  if (mode === 'intro' || mode === 'ready' || mode === 'loaded') {
+  let k = 0, t = 0, pres = 0, ext = null, drop = 0, xf = null;
+
+  if (mode === 'intro' || mode === 'ready' || mode === 'camera' || mode === 'loaded') {
     if (mode === 'intro' && modeT > 1.5) go('ready');
-    if (mode === 'loaded' && modeT > 1.6) { clock = 0; go('fold'); }
+    if (mode === 'loaded' && modeT > 1.5) { clock = 0; speed = 1; go('fold'); }
     qHoldT = Math.min(1, qHoldT + dt / 1.1);
     qCur.copy(qHoldFrom).slerp(qHold, easeIO(qHoldT));
     if (mode === 'intro') {
       const e = Math.min(1, modeT / 1.4);
-      drop = 160 * Math.pow(1 - e, 3);
-      qCur.premultiply(qAxis(V(0, 0, 1), -0.12 * Math.pow(1 - e, 2)));
+      drop = 0.75 * MIN * Math.pow(1 - e, 3);
+      qCur.premultiply(qAxis(AZ, -0.3 * Math.pow(1 - e, 2)));
     }
+    if (mode === 'camera' && video) fitVideoTex();
     const ea = extents(BOX[0], qHoldFrom), eb = extents(BOX[0], qHold);
     ext = [Math.max(ea[0], eb[0]), Math.max(ea[1], eb[1])];
-  } else {
-    if (mode === 'fold' && playing && !scrubbing) clock += dt;
-    if (mode === 'rewind') {
-      clock -= dt * Math.max(3.5, clock / 2.2);
-      if (clock <= 0) {
-        clock = 0; userQ.identity(); fly = -1;
-        if (pending && pending !== 'again') { applyPhoto(pending); pending = null; }
-        else { pending = null; go('fold'); }
-      }
-    }
-    clock = Math.max(0, Math.min(TOTAL, clock));
-    if (mode === 'fold' && clock >= TOTAL && !scrubbing) { go('done'); idleT = 0; }
-    if (mode === 'done' && clock < TOTAL) go('fold');
-    const s = sampleTL(clock);
-    k = s.k; t = s.t; pres = s.pres; qCur.copy(s.q);
-    const kb = Math.min(NS, k);
-    if (t > 0) {                       // folding: blend between the two rest shapes
-      const ea = extents(BOX[kb], s.q), eb = extents(BOX[Math.min(NS, k + 1)], s.q), e = smoother(t);
-      ext = [lerp(ea[0], eb[0], e), lerp(ea[1], eb[1], e)];
-    } else if (s.qa !== s.qb) {        // turning the sheet over / presenting
-      const ea = extents(BOX[kb], s.qa), eb = extents(BOX[kb], s.qb);
-      ext = pres > 0 ? [lerp(ea[0], eb[0], pres), lerp(ea[1], eb[1], pres)] : [Math.max(ea[0], eb[0]), Math.max(ea[1], eb[1])];
-    } else ext = extents(BOX[kb], s.q);
+  } else if (mode === 'fold' || mode === 'done' || (mode === 'view' && view.phase !== 'in' && view.phase !== 'out')) {
+    if (mode === 'fold') { clock += dt * speed; if (clock >= TOTAL) { clock = TOTAL; idleT = 0; userQ.identity(); go('done'); } }
+    if (mode === 'view') viewClock(dt);
+    const r = timelineState();
+    k = r.k; t = r.t; pres = r.pres; ext = r.ext; qCur.copy(r.q);
     if (mode === 'done') {
       idleT += dt;
-      if (!drag) { spin.x *= 0.94; spin.y *= 0.94; userQ.premultiply(qAxis(V(0, 0, 1), spin.y)).premultiply(qAxis(V(1, 0, 0), spin.x)); }
-      const a = Math.min(1, idleT / 1.5);
-      const F = FWD_MODEL.clone().applyQuaternion(qPresent);
-      wob = qAxis(F, 0.12 * a * Math.sin(idleT * 0.9)).multiply(qAxis(V(1, 0, 0), 0.04 * a * Math.sin(idleT * 0.63 + 1))).multiply(qAxis(V(0, 0, 1), 0.06 * a * Math.sin(idleT * 0.5)));
-      qCur.premultiply(wob).premultiply(userQ);
+      if (!drag) { spin.x *= 0.94; spin.y *= 0.94; userQ.premultiply(qAxis(AZ, spin.y)).premultiply(qAxis(AX, spin.x)); }
+      const a = Math.min(1, idleT / 1.5), F = FWD_MODEL.clone().applyQuaternion(qPresentRaw);
+      const wob = qAxis(F, 0.12 * a * Math.sin(idleT * 0.9)).multiply(qAxis(AX, 0.04 * a * Math.sin(idleT * 0.63 + 1))).multiply(qAxis(AZ, 0.06 * a * Math.sin(idleT * 0.5)));
+      qCur.copy(qTiltInv).multiply(userQ).multiply(wob).multiply(qPresentRaw);
     }
+  } else if (mode === 'fly') {
+    xf = flyStep(dt); k = NS;
+    if (xf.done && (fl.landed += dt) > 0.5) landed();
+  } else if (mode === 'view') {
+    xf = viewTween(dt); k = NS;
   }
 
-  drawCreases(t > 0.97 ? k + 1 : k);
-  pose(k, t);
-
-  // centre of the current rest state
-  const kb = Math.min(NS, k), kn = Math.min(NS, k + 1), e = smoother(t);
-  C.set(lerp(BOX[kb].c[0], BOX[kn].c[0], e), lerp(BOX[kb].c[1], BOX[kn].c[1], e), lerp(BOX[kb].c[2], BOX[kn].c[2], e));
-
-  // keep everything above the table
-  _m.makeRotationFromQuaternion(qCur);
-  const r0 = _m.elements[2], r1 = _m.elements[6], r2 = _m.elements[10];
-  let zmin = 1e9;
-  for (let i = 0; i < NV; i++) zmin = Math.min(zmin, r0 * (posArr[3 * i] - C.x) + r1 * (posArr[3 * i + 1] - C.y) + r2 * (posArr[3 * i + 2] - C.z));
-  const hover = 85 + (mode === 'done' ? 6 * Math.sin(idleT * 1.3) * Math.min(1, idleT) : 0);
-  const lift = 3 - zmin, zBase = lerp(lift, Math.max(lift, hover), pres);
-  P.set(0, 0, zBase + drop);
-
-  // throw: fly out along the nose, come back round from behind
-  if (fly >= 0) {
-    fly += dt;
-    const F = FWD_MODEL.clone().applyQuaternion(qCur); F.z = 0;
-    if (F.lengthSq() < 0.01) F.set(0, 1, 0); F.normalize();
-    if (fly < 2.0) {
-      const u = fly / 2.0;
-      P.addScaledVector(F, 1250 * u * u + 120 * u); P.z += 110 * u * u;
-      qCur.premultiply(qAxis(F, 0.5 * Math.sin(u * PI)));
-    } else if (fly < 4.3) {
-      const u = (fly - 2.0) / 2.3, e2 = 1 - Math.pow(1 - u, 3);
-      P.addScaledVector(F, -1400 * (1 - e2)); P.z += 140 * (1 - e2);
-      qCur.premultiply(qAxis(F, -0.35 * Math.sin(u * PI)));
-    } else fly = -1;
+  const stageOn = mode !== 'boot' && mode !== 'browse';
+  if (stageOn) {
+    drawCreases(t > 0.97 ? k + 1 : k);
+    pose(k, t);
+    const kb = Math.min(NS, k), kn = Math.min(NS, k + 1), e = smoother(t);
+    C.set(lerp(BOX[kb].c[0], BOX[kn].c[0], e), lerp(BOX[kb].c[1], BOX[kn].c[1], e), lerp(BOX[kb].c[2], BOX[kn].c[2], e));
+    if (xf) {
+      qCur.copy(xf.q); sCur = xf.s; P.copy(xf.P);
+      P.z = Math.max(P.z, 0.6 - zminOf(BOX[NS], qCur) * sCur);
+      ext = extents(BOX[NS], qCur);
+    } else {
+      const sT = fit(ext, pres);
+      sCur = sCur && !window.__snap ? lerp(sCur, sT, 1 - Math.exp(-dt * 2.6)) : sT;
+      const lift = 0.6 - zminNow(qCur) * sCur;
+      P.set(0, stageY(), lerp(lift, Math.max(lift, HOVER * sCur), pres) + BASE_Z() + drop);
+    }
+    setXform(paper, P.x, P.y, P.z, sCur, qCur, C);
+    paper.visible = true;
+    updateSpot(Math.hypot(ext[0], ext[1]) * sCur, true, dt);
+  } else {
+    paper.visible = false;
+    updateSpot(100, false, dt);
   }
-
-  paper.quaternion.copy(qCur);
-  paper.position.copy(P).sub(C.clone().applyQuaternion(qCur));
-
-  // camera: frame the current shape
-  const aspect = innerWidth / innerHeight, fillX = 0.74, fillY = aspect < 0.8 ? 0.62 : 0.66;
-  const dT = Math.max(ext[1] / (TAN * fillY), ext[0] / (TAN * aspect * fillX)) + zBase * 0.7 * (1 - pres);
-  camD = camD && !window.__snap ? lerp(camD, dT, 1 - Math.exp(-dt * 2.6)) : dT;
-  const yOff = camD * TAN * 0.07;
-  const target = V(0, 0, zBase * pres * 0.6).addScaledVector(V(0, 1, 0).applyQuaternion(camQ), -yOff);
-  camera.position.set(0, 0, camD).applyQuaternion(camQ).add(target);
-  camera.quaternion.copy(camQ);
-
-  ui.fill.style.width = (clock / TOTAL * 100).toFixed(2) + '%';
+  placePlanes();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
+const FWD_MODEL = V(-KEEL, T2 - BOT, 0).normalize();
 requestAnimationFrame(frame);
 
-// for testing from the console
-window.__plane = { NV, tris: idx.length / 3, set: c => { clock = c; go('fold'); playing = false; }, play: () => { playing = true; }, TOTAL, SEG, faces, creases, applyPhoto, loadFile };
+// handles for testing from the console
+window.__plane = {
+  get mode() { return mode; }, get view() { return view; }, get fl() { return fl; }, planes, map, TOTAL,
+  setClock(c) { clock = c; }, launch, openView, pickPlane, go, loadNearby,
+  bounds() {   // on-screen box of the sheet (debug)
+    paper.updateMatrixWorld(true); const v = new THREE.Vector3(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < NV; i += 3) { v.set(posArr[3 * i], posArr[3 * i + 1], posArr[3 * i + 2]).applyMatrix4(paper.matrixWorld).project(camera);
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+    return { x0: (x0 + 1) * W / 2, x1: (x1 + 1) * W / 2, y0: (1 - y1) * H / 2, y1: (1 - y0) * H / 2, s: sCur, P: P.toArray(), C: C.toArray(), ext: extents(BOX[NS], qPresentO) };
+  },
+};
 </script>
 </body>
 </html>
